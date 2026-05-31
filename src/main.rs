@@ -8,9 +8,10 @@ use boxen::{BorderStyle, TitleAlignment, builder};
 use clap::Parser;
 use inquire::{Confirm, Text};
 use loading::Loading;
+use serde_json::to_string;
 use std::env;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 #[derive(Parser, Debug)]
@@ -164,6 +165,12 @@ async fn main() -> Result<()> {
     loading.success("PSSH获取成功");
     loading.end();
 
+    let pssh_decode = pssh::decode_pssh(&pssh).context("解码 PSSH 失败")?;
+    println!("key_id: {}", pssh_decode.key_ids.join(", "));
+    println!("content_id: {}", pssh_decode.content_id);
+    println!("content_id_decoded: {}", to_string(&pssh_decode.content_id_decoded)?);
+    println!("content_id_decoded_full: {}", to_string(&pssh_decode.content_id_decoded_full)?);
+
     // 获取密钥
     let loading = create_spinner("正在获取密钥");
     let keys = key::get_keys(&pssh, &privatekey_str, &clientid_str, &license_uid)
@@ -171,6 +178,30 @@ async fn main() -> Result<()> {
         .context("获取密钥失败")?;
     loading.success("密钥获取成功");
     loading.end();
+
+    let log_file_path = file_path.replace(".dcv", ".txt");
+    let file_name = Path::new(&file_path)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or(&file_path);
+    let key_pairs = keys
+        .iter()
+        .map(|key| format!("{}:{}", key.kid, key.key))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let log_string = format!(
+        "{}\nlicenseUid\n{}\npssh\n{}\npssh_decoded\nkey_id: {}\ncontent_id: {}\ncontent_id_decoded: {}\ncontent_id_decoded_full: {}\npssh_box_widevine\n{}\nkid:key\n{}\n",
+        file_name,
+        license_uid,
+        pssh,
+        pssh_decode.key_ids.join(", "),
+        pssh_decode.content_id,
+        to_string(&pssh_decode.content_id_decoded)?,
+        to_string(&pssh_decode.content_id_decoded_full)?,
+        pssh,
+        key_pairs,
+    );
+    fs::write(&log_file_path, log_string).context("写入日志文件失败")?;
 
     // 解密
     let loading = create_spinner("正在解密");

@@ -1,6 +1,7 @@
 use anyhow::{Context, Result};
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
 use pssh_box::{ToBytes, WIDEVINE_SYSTEM_ID, find_boxes_stream};
+use serde_json::Value;
 use std::fs::File;
 use std::io::{Read, Take};
 
@@ -24,4 +25,58 @@ pub fn get_pssh(file_path: &str) -> Result<String> {
     }
 
     anyhow::bail!("未找到Widevine PSSH")
+}
+
+#[derive(Debug)]
+pub struct PsshDecodeResult {
+    pub key_ids: Vec<String>,
+    pub content_id: String,
+    pub content_id_decoded: Value,
+    pub content_id_decoded_full: Value,
+}
+
+pub fn decode_pssh(base64_pssh: &str) -> Result<PsshDecodeResult> {
+    let decoded = BASE64
+        .decode(base64_pssh)
+        .context("Base64 解码 PSSH 失败")?;
+
+    let json_start = decoded
+        .windows(4)
+        .position(|window| window == b"{\"v\"")
+        .ok_or_else(|| anyhow::anyhow!("在 PSSH 中未找到 JSON 内容"))?;
+
+    let mut key_ids = Vec::new();
+    let mut i = 0;
+    while i + 18 <= json_start {
+        if decoded[i] == 0x12 && decoded[i + 1] == 0x10 {
+            let kid = &decoded[i + 2..i + 18];
+            key_ids.push(hex::encode(kid));
+            i += 18;
+        } else {
+            i += 1;
+        }
+    }
+
+    let json_part = String::from_utf8(decoded[json_start..].to_vec())
+        .context("PSSH JSON 部分不是有效 UTF-8")?;
+    let json_data: Value = serde_json::from_str(&json_part).context("解析 PSSH JSON 失败")?;
+    let mut json_data_full = json_data.clone();
+
+    if let Some(pl_value) = json_data_full.get_mut("pl") {
+        if let Some(pl_str) = pl_value.as_str() {
+            let pl_decoded = BASE64
+                .decode(pl_str)
+                .context("Base64 解码 pl 字段失败")?;
+            let pl_json: Value = serde_json::from_slice(&pl_decoded)
+                .context("解析 pl JSON 失败")?;
+            *pl_value = pl_json;
+        }
+    }
+
+    Ok(PsshDecodeResult {
+        key_ids,
+        content_id: hex::encode(&decoded[json_start..]),
+        content_id_decoded: json_data,
+        content_id_decoded_full: json_data_full,
+    })
 }
