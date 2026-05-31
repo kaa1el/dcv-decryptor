@@ -4,19 +4,21 @@ import {
   LicenseType,
   SERVICE_CERTIFICATE_CHALLENGE,
   Session,
-} from "node-widevine";
+} from "./packages/node-widevine/src/index";
 import { USER_AGENT } from "./utils";
 import { convertToWidevinePssh } from "./pssh";
 
 interface Data {
   licenseUid: string;
   pssh: string;
+  pssh_box_widevine: string;
   privatekey: string;
   clientid: string;
 }
 
 export async function getKeys(data: Data) {
   const pssh = Buffer.from(convertToWidevinePssh(data.pssh), "base64");
+  data.pssh_box_widevine = pssh.toString("base64");
   const privateKey = fs.readFileSync(data.privatekey);
   const identifierBlob = fs.readFileSync(data.clientid);
 

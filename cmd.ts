@@ -10,7 +10,10 @@ export const cmd = () => {
     .argument("[file]", "")
     .description("[file]: DCV文件路径")
     .action((str) => {
-      file = str;
+      // 只在文件路径以 .dcv 结尾时才设置
+      if (str && str.endsWith('.dcv')) {
+        file = str;
+      }
     });
 
   program.option("-e, --email <email>", "登录邮箱");
