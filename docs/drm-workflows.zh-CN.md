@@ -79,6 +79,21 @@ PlayReady 支持应作为一条新路线实现，而不是现有 Widevine 解码
 
 共用接口应统一应用层状态和诊断信息，而不是统一 DRM 专用初始化数据或会话内部细节。
 
+## 工作流组件对比
+
+| 工作流阶段 / 组件 | 共用或路线专属 | Widevine | PlayReady | 当前状态 |
+| --- | --- | --- | --- | --- |
+| CLI 与路线分派 | 共用 | 选择 Widevine 适配器；当前为隐式选择 | 选择 PlayReady 适配器；建议使用 `--drm playready` | 暂无 DRM 选择参数 |
+| 容器检查 | 解析器可共用，路线选择专属 | 使用 `mp4dump`，但目前硬编码为选择 Widevine SystemID | 检查器需识别 PlayReady SystemID 并提供其初始化数据 | 检查器已存在，目前只接通 Widevine 选择 |
+| 初始化数据解析器 | 路线专属 | 现有 `pssh_decoder.ts` 处理已观察到的 Widevine 特定 payload | 需要 PlayReady 专用解析器或获批准的 SDK 处理 PlayReady PSSH/PRO/WRMHEADER | 有 Widevine 专用解析器；没有 PlayReady 解析器 |
+| SDK/CDM 会话 | 路线专属 | 当前工作区使用 `node-widevine` | 为目标平台集成获批准的 PlayReady SDK/CDM | Widevine 路线存在；尚未集成 PlayReady |
+| 客户端配置 | 路线专属 | 使用所选 SDK 要求的 Widevine 客户端配置 | 使用 PlayReady SDK 和平台支持的客户端/设备配置 | 必须按 DRM 和环境分别配置 |
+| 许可证服务适配器 | 路线专属 | 将 Widevine SDK 流程连接到获批准的 Widevine 许可证服务 | 将 PlayReady SDK 流程连接到获批准的 PlayReady 许可证服务 | 有 Widevine 请求代码；没有 PlayReady 配置 |
+| 播放或离线输出 | 应用职责共用，SDK 支持路线专属 | 使用 Widevine SDK 支持的模式和输出路径 | 使用 PlayReady SDK 支持的模式和输出路径 | 由产品要求和平台支持决定模式 |
+| 诊断与测试 | 共用 | 脱敏日志、Widevine fixtures、获批准的测试服务 | 脱敏日志、PlayReady fixtures、获批准的测试服务 | 可共用测试框架；PlayReady fixtures/配置待补 |
+
+应用可以共用流程编排和诊断，但每条 DRM 路线都需要自己的初始化数据解析器、SDK/CDM、客户端配置和许可证服务配置。只有路线选择参数，并不代表该 DRM 已获得支持。
+
 ## CLI 与适配器设计
 
 建议使用可扩展的单一参数，例如 `--drm <widevine|playready>`，而不是只适用于单一 DRM 的布尔开关。在调用方完成迁移前，可将 `widevine` 保留为兼容性默认值。对于不支持的参数值，以及所选路线与媒体保护元数据不匹配的情况，应明确报错。

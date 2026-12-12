@@ -79,6 +79,21 @@ No PlayReady parser, SDK integration, license service configuration, or CLI opti
 
 A shared interface should normalize application-level status and diagnostics, not DRM-specific initialization data or session internals.
 
+## Workflow component comparison
+
+| Workflow stage / component | Shared or route-specific | Widevine | PlayReady | Current status |
+| --- | --- | --- | --- | --- |
+| CLI and route dispatch | Shared | Select the Widevine adapter; currently implicit | Select the PlayReady adapter; proposed as `--drm playready` | No DRM selector exists yet |
+| Container inspection | Shared parser, route-specific selection | `mp4dump` is used, but selection is hard-coded to the Widevine SystemID | The inspector must identify the PlayReady SystemID and provide its initialization data | Inspector exists; only Widevine selection is wired |
+| Initialization-data parser | Route-specific | Existing `pssh_decoder.ts` handles the observed Widevine-specific payload | A PlayReady-aware parser or approved SDK must handle PlayReady PSSH/PRO/WRMHEADER data | Widevine-specific parser exists; PlayReady parser is absent |
+| SDK/CDM session | Route-specific | Workspace currently uses `node-widevine` | Integrate an approved PlayReady SDK/CDM for target platforms | Widevine path exists; PlayReady is not integrated |
+| Client provisioning | Route-specific | Use the provisioned Widevine client context expected by the selected SDK | Use the PlayReady client/device provisioning supported by its SDK and platform | Must be configured per DRM and environment |
+| License-service adapter | Route-specific | Connect the Widevine SDK flow to the approved Widevine license service | Connect the PlayReady SDK flow to the approved PlayReady license service | Widevine request code exists; PlayReady configuration is absent |
+| Playback or offline output | Shared application responsibility, route-specific SDK support | Use the Widevine SDK's supported mode and output path | Use the PlayReady SDK's supported mode and output path | Product requirements and platform support determine the mode |
+| Diagnostics and tests | Shared | Redacted logs, Widevine fixtures, and approved test service | Redacted logs, PlayReady fixtures, and approved test service | Shared harness can be built; PlayReady fixtures/configuration are pending |
+
+The application may share orchestration and diagnostics, but each DRM route needs its own initialization-data parser, SDK/CDM, client provisioning, and license-service configuration. A route selector alone does not provide support for the selected DRM.
+
 ## CLI and adapter design
 
 Prefer one extensible option such as `--drm <widevine|playready>` over a one-off boolean flag. Keep `widevine` as the compatibility default until callers have migrated. Reject unsupported values and report when the selected route does not match the media's protection metadata.
