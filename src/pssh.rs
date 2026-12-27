@@ -1,5 +1,8 @@
 use anyhow::{Context, Result};
-use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
+use base64::{
+    Engine as _,
+    engine::general_purpose::{STANDARD as BASE64, STANDARD_NO_PAD as BASE64_NO_PAD},
+};
 use pssh_box::{ToBytes, WIDEVINE_SYSTEM_ID, find_boxes_stream};
 use serde_json::Value;
 use std::fs::File;
@@ -36,9 +39,7 @@ pub struct PsshDecodeResult {
 }
 
 pub fn decode_pssh(base64_pssh: &str) -> Result<PsshDecodeResult> {
-    let decoded = BASE64
-        .decode(base64_pssh)
-        .context("Base64 解码 PSSH 失败")?;
+    let decoded = decode_base64(base64_pssh).context("Base64 解码 PSSH 失败")?;
 
     let json_start = decoded
         .windows(4)
@@ -64,7 +65,7 @@ pub fn decode_pssh(base64_pssh: &str) -> Result<PsshDecodeResult> {
 
     if let Some(pl_value) = json_data_full.get_mut("pl") {
         if let Some(pl_str) = pl_value.as_str() {
-            let pl_decoded = BASE64.decode(pl_str).context("Base64 解码 pl 字段失败")?;
+            let pl_decoded = decode_base64(pl_str).context("Base64 解码 pl 字段失败")?;
             let pl_json: Value =
                 serde_json::from_slice(&pl_decoded).context("解析 pl JSON 失败")?;
             *pl_value = pl_json;
@@ -77,4 +78,10 @@ pub fn decode_pssh(base64_pssh: &str) -> Result<PsshDecodeResult> {
         content_id_decoded: json_data,
         content_id_decoded_full: json_data_full,
     })
+}
+
+fn decode_base64(value: &str) -> Result<Vec<u8>, base64::DecodeError> {
+    BASE64
+        .decode(value)
+        .or_else(|_| BASE64_NO_PAD.decode(value.trim_end_matches('=')))
 }
