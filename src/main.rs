@@ -9,6 +9,7 @@ use clap::Parser;
 use inquire::{Confirm, Text};
 use loading::Loading;
 use mp4decrypt::Ap4CencDecryptingProcessor;
+use serde_json::to_string;
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -168,6 +169,19 @@ async fn main() -> Result<()> {
     let pssh = pssh::get_pssh(&file_path).context("获取PSSH失败")?;
     loading.success("PSSH获取成功");
     loading.end();
+    println!("{}", pssh);
+
+    let pssh_decode = pssh::decode_pssh(&pssh).context("解码 PSSH 失败")?;
+    println!("key_id: {}", pssh_decode.key_ids.join(", "));
+    println!("content_id: {}", pssh_decode.content_id);
+    println!(
+        "content_id_decoded: {}",
+        to_string(&pssh_decode.content_id_decoded)?
+    );
+    println!(
+        "content_id_decoded_full: {}",
+        to_string(&pssh_decode.content_id_decoded_full)?
+    );
 
     // 获取密钥
     let loading = create_spinner("正在获取密钥");
@@ -183,10 +197,35 @@ async fn main() -> Result<()> {
     .context("获取密钥失败")?;
     loading.success("密钥获取成功");
     loading.end();
+    println!("{}\n", pssh);
+    println!("{:?}", keys);
+
+    let output_paths = utils::output_paths(Path::new(&file_path));
+    let file_name = Path::new(&file_path)
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or(&file_path);
+    let key_pairs = keys
+        .iter()
+        .map(|key| format!("{}:{}", key.kid, key.key))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let log_string = format!(
+        "{}\nlicenseUid\n{}\npssh\n{}\npssh_decoded\nkey_id: {}\ncontent_id: {}\ncontent_id_decoded: {}\ncontent_id_decoded_full: {}\npssh_box_widevine\n{}\nkid:key\n{}\n",
+        file_name,
+        license_uid,
+        pssh,
+        pssh_decode.key_ids.join(", "),
+        pssh_decode.content_id,
+        to_string(&pssh_decode.content_id_decoded)?,
+        to_string(&pssh_decode.content_id_decoded_full)?,
+        pssh,
+        key_pairs,
+    );
+    fs::write(&output_paths.log, log_string).context("写入日志文件失败")?;
 
     // 解密
     let loading = create_spinner("正在解密");
-    let tmp_file = file_path.replace(".dcv", ".tmp");
 
     if keys.is_empty() {
         anyhow::bail!("未获取到任何内容密钥");
@@ -198,7 +237,7 @@ async fn main() -> Result<()> {
     }
     let processor = builder.build().context("初始化解密器失败")?;
     processor
-        .decrypt_file(Path::new(&file_path), Path::new(&tmp_file), None)
+        .decrypt_file(Path::new(&file_path), &output_paths.decrypted, None)
         .context("mp4decrypt解密失败")?;
 
     loading.success("解密成功");
@@ -206,9 +245,12 @@ async fn main() -> Result<()> {
 
     // 转换格式
     let loading = create_spinner("正在转换");
-    let output_file = file_path.replace(".dcv", ".mp4");
     let output = Command::new("ffmpeg")
-        .args(["-i", &tmp_file, "-c", "copy", &output_file])
+        .arg("-i")
+        .arg(&output_paths.decrypted)
+        .arg("-c")
+        .arg("copy")
+        .arg(&output_paths.ffmpeg_copied)
         .output()
         .context("执行ffmpeg失败")?;
 
@@ -223,10 +265,10 @@ async fn main() -> Result<()> {
     loading.success("转换成功");
     loading.end();
 
-    // 清理临时文件
-    let _ = fs::remove_file(&tmp_file);
-
-    println!("✓ 处理完成！输出文件: {}", output_file);
+    println!(
+        "✓ 处理完成！输出文件: {}",
+        output_paths.ffmpeg_copied.display()
+    );
 
     Ok(())
 }
